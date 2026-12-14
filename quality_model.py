@@ -3,19 +3,40 @@
 Feature names, hyperparameters, and residual formula are illustrative choices,
 not the original research specification. No research performance is reproduced.
 Caller supplies an explicitly held-out evaluation set and training-only features.
+Research is under review. Full code and data are proprietary.
 """
 import pandas as pd
-from quality_adjustment import illustrative_acceptance_residual
 
-from quality_baseline import fit_repository_baseline
-from quality_inputs import validate_model_inputs
 from holdout_checks import validate_observation_split, validate_temporal_split
-from quality_metrics import compare_probabilities
+from quality_adjustment import illustrative_acceptance_residual
+from quality_baseline import fit_repository_baseline
+from quality_calibration import calibration_table
+from quality_inputs import validate_model_inputs
+from quality_metrics import compare_probabilities, score_holdout
+from quality_uncertainty import brier_gain_interval
+from repository_diagnostics import repository_summary
+
+
+def holdout_diagnostics(scored: pd.DataFrame, *, bins=10, draws=2000, seed=42):
+    """Summarize score_holdout rows without exposing individual predictions.
+
+    A single repository supports a calibration table and a coverage summary.
+    In that case the repository resampling interval is unavailable.
+    """
+    interval = None
+    if scored["repository"].nunique() > 1:
+        interval = brier_gain_interval(scored, draws=draws, seed=seed)
+    return {
+        "calibration": calibration_table(scored, bins=bins),
+        "repository_coverage": repository_summary(scored),
+        "brier_gain_interval": interval,
+    }
 
 
 def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features: list[str],
                          *, observation_key: str | None = None,
-                         time_key: str | None = None):
+                         time_key: str | None = None,
+                         include_diagnostics: bool = False):
     """Compare XGBoost with a repository base rate learned only on train.
 
     merged is binary. Features must be known before the merge decision; exclude
@@ -23,6 +44,10 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     to match the intended generalization question, and tune without this holdout.
     Supply observation_key to check record-level uniqueness and split disjointness.
     Supply time_key to enforce a strictly later temporal holdout.
+
+    Return the fitted model, metrics and merge probabilities. Set
+    include_diagnostics=True to add calibration, repository coverage and
+    a paired Brier gain interval under metrics["diagnostics"].
     """
     validate_model_inputs(train, evaluation, features)
     if observation_key is not None:
@@ -40,7 +65,13 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     model.fit(train[features], train["merged"])
     probability = model.predict_proba(evaluation[features])[:, 1]
     baseline_model = fit_repository_baseline(train)
-    baseline = baseline_model.predict(evaluation["repository"])
+    if include_diagnostics:
+        scored = score_holdout(evaluation, probability, baseline_model)
+        baseline = scored["baseline_probability"]
+    else:
+        baseline = baseline_model.predict(evaluation["repository"])
     metrics = compare_probabilities(evaluation["merged"], probability, baseline)
+    if include_diagnostics:
+        metrics["diagnostics"] = holdout_diagnostics(scored)
     return model, metrics, probability
 
