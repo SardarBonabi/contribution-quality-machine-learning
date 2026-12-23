@@ -4,6 +4,17 @@ Full research code and data remain proprietary. Feature selection and cluster
 interpretation are outside this illustrative numerical input contract.
 """
 import numpy as np
+import pandas as pd
+
+
+def structural_columns(features) -> tuple[str, ...] | None:
+    """Capture a named feature order, or keep the positional array contract."""
+    if not isinstance(features, pd.DataFrame):
+        return None
+    columns = features.columns
+    if not columns.is_unique or any(not isinstance(c, str) or not c.strip() for c in columns):
+        raise ValueError("Structural feature names must be unique, nonblank strings")
+    return tuple(columns)
 
 
 def structural_counts(features):
@@ -24,6 +35,16 @@ def structural_counts(features):
     return values
 
 
-def log_structural_counts(features):
-    """Apply the same checked log transform during fitting and prediction."""
+def log_structural_counts(features, *, columns: tuple[str, ...] | None = None):
+    """Align named inputs to training order before transforming their counts.
+
+    A pipeline fitted on a DataFrame requires the same named features when
+    scoring. Reject schema drift before a value reaches the fitted scaler.
+    """
+    if columns is not None:
+        supplied = structural_columns(features)
+        if supplied is None or set(supplied) != set(columns):
+            raise ValueError("Scoring requires the same named structural features as training")
+        if supplied != columns:
+            features = features.loc[:, list(columns)]
     return np.log1p(structural_counts(features))
