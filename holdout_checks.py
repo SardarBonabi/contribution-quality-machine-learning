@@ -20,29 +20,43 @@ def validate_observation_split(train, evaluation, observation_key):
         raise ValueError("Training and evaluation observations overlap")
 
 
-def validate_temporal_split(train, evaluation, time_key):
-    """Optionally require all training observations to precede the holdout.
-
-    Use explicit observation timestamps; naive times are interpreted as UTC.
-    Numeric epochs must be converted with a known unit upstream. Equal boundary
-    times are rejected. This does not verify label maturity, feature availability,
-    embargo periods or repository disjointness; those require separate design.
-    """
+def _timestamps(frame, key):
+    """Normalize explicit times to UTC without guessing numeric epoch units."""
     from numbers import Number
     import pandas as pd
 
-    if not isinstance(time_key, str) or not time_key.strip():
-        raise ValueError("Supply an observation time column name")
-    times = []
-    for frame in (train, evaluation):
-        if not frame.columns.is_unique or time_key not in frame.columns or frame.empty:
-            raise ValueError("Expected nonempty samples with unique columns and observation times")
-        values = frame[time_key]
-        if values.isna().any() or values.map(lambda value: isinstance(value, Number)).any():
-            raise ValueError("Supply observed timestamps, not numeric epochs")
-        parsed = pd.to_datetime(values, utc=True, format="mixed", errors="raise")
-        if parsed.isna().any():
-            raise ValueError("Observation time must not be missing")
-        times.append(parsed)
-    if times[0].max() >= times[1].min():
+    if not isinstance(key, str) or not key.strip():
+        raise ValueError("Supply a timestamp column name")
+    if frame.empty or not frame.columns.is_unique or key not in frame.columns:
+        raise ValueError("Expected nonempty samples with a unique timestamp column")
+    values = frame[key]
+    if values.isna().any() or any(isinstance(value, Number) for value in values):
+        raise ValueError("Supply observed timestamps with explicit units")
+    parsed = pd.to_datetime(values, utc=True, format="mixed", errors="raise")
+    if parsed.isna().any():
+        raise ValueError("Timestamps must not be missing")
+    return parsed
+
+
+def validate_temporal_split(train, evaluation, time_key, *, label_time_key=None):
+    """Require all training observations to precede the first holdout prediction.
+
+    A pull request opened before the cutoff can still be awaiting a decision.
+    Supply label_time_key on train to check when each outcome became known.
+    Without it, only observation order is checked. Naive times are treated as
+    UTC. Feature availability still needs a separate point-in-time review.
+    """
+    observed = _timestamps(train, time_key)
+    cutoff = _timestamps(evaluation, time_key).min()
+    if observed.max() >= cutoff:
         raise ValueError("Temporal holdout must start strictly after all training observations")
+    if label_time_key is None:
+        return
+
+    if label_time_key == time_key:
+        raise ValueError("Supply a separate column for training outcome availability")
+    known = _timestamps(train, label_time_key)
+    if (known < observed).any():
+        raise ValueError("A training outcome cannot precede its observation")
+    if known.max() >= cutoff:
+        raise ValueError("Every training outcome must be known before the holdout starts")
