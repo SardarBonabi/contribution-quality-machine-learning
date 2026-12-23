@@ -36,6 +36,7 @@ def holdout_diagnostics(scored: pd.DataFrame, *, bins=10, draws=2000, seed=42):
 def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features: list[str],
                          *, observation_key: str | None = None,
                          time_key: str | None = None,
+                         label_time_key: str | None = None,
                          include_diagnostics: bool = False):
     """Compare XGBoost with a repository base rate learned only on train.
 
@@ -43,7 +44,9 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     post-decision fields and target-derived leakage. Split by time or repository
     to match the intended generalization question, and tune without this holdout.
     Supply observation_key to check record-level uniqueness and split disjointness.
-    Supply time_key to enforce a strictly later temporal holdout.
+    Supply time_key to enforce a strictly later temporal holdout. Pair it with
+    label_time_key to reject training outcomes still unknown at the first
+    holdout prediction. This column is required only on train.
 
     Return the fitted model, metrics and merge probabilities. Set
     include_diagnostics=True to add calibration, repository coverage and
@@ -54,8 +57,13 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
         if observation_key in features:
             raise ValueError("Exclude the observation identifier from model features")
         validate_observation_split(train, evaluation, observation_key)
+    if label_time_key is not None:
+        if time_key is None:
+            raise ValueError("label_time_key requires time_key")
+        if label_time_key in features:
+            raise ValueError("Exclude outcome availability from model features")
     if time_key is not None:
-        validate_temporal_split(train, evaluation, time_key)
+        validate_temporal_split(train, evaluation, time_key, label_time_key=label_time_key)
     from xgboost import XGBClassifier
 
     model = XGBClassifier(
