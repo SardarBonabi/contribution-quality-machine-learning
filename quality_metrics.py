@@ -5,9 +5,19 @@ accurate probability forecasts; Brier alone does not establish calibration.
 """
 import numpy as np
 import pandas as pd
+from pandas.api.types import is_complex_dtype, is_numeric_dtype
 
 from quality_adjustment import illustrative_acceptance_residual
 from quality_baseline import RepositoryBaseline
+
+
+def _numeric_values(values):
+    """Convert nullable pandas numbers without accepting text or complex values."""
+    if isinstance(values, pd.Series):
+        if not is_numeric_dtype(values.dtype) or is_complex_dtype(values.dtype):
+            raise ValueError("Expected real numeric outcomes and probabilities")
+        return values.to_numpy(dtype=float, na_value=np.nan)
+    return values
 
 
 def _paired_residual(observed, probability):
@@ -19,7 +29,7 @@ def _paired_residual(observed, probability):
     if isinstance(observed, pd.Series) and isinstance(probability, pd.Series):
         if not observed.index.equals(probability.index):
             raise ValueError("Outcome and probability indexes must match in order")
-    return illustrative_acceptance_residual(observed, probability)
+    return illustrative_acceptance_residual(_numeric_values(observed), _numeric_values(probability))
 
 
 def brier_score(observed, probability):
@@ -33,9 +43,12 @@ def compare_probabilities(observed, model_probability, baseline_probability):
     model_brier = brier_score(observed, model_probability)
     baseline_brier = brier_score(observed, baseline_probability)
     from sklearn.metrics import roc_auc_score
+    outcomes = _numeric_values(observed)
     return {
-        "model_auc": roc_auc_score(observed, model_probability),
-        "repository_baseline_auc": roc_auc_score(observed, baseline_probability),
+        "model_auc": roc_auc_score(outcomes, _numeric_values(model_probability)),
+        "repository_baseline_auc": roc_auc_score(
+            outcomes, _numeric_values(baseline_probability)
+        ),
         "model_brier": model_brier,
         "repository_baseline_brier": baseline_brier,
     }
@@ -62,7 +75,7 @@ def score_holdout(evaluation: pd.DataFrame, model_probability, baseline: Reposit
     return pd.DataFrame({
         "repository": repositories,
         "coverage": np.where(seen, "seen", "unseen"),
-        "merged": observed,
+        "merged": observed.astype("int64"),
         "model_probability": np.asarray(model_probability, dtype=float),
         "baseline_probability": baseline_probability,
         "model_brier": model_error,

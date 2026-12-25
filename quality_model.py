@@ -70,7 +70,7 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
         n_estimators=100, max_depth=3, learning_rate=0.05,
         objective="binary:logistic", eval_metric="logloss", random_state=42,
     )
-    model.fit(train[features], train["merged"])
+    model.fit(train[features], train["merged"].astype("int64"))
     probability = model.predict_proba(evaluation[features])[:, 1]
     baseline_model = fit_repository_baseline(train)
     if include_diagnostics:
