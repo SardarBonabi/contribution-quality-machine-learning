@@ -14,7 +14,7 @@ from quality_calibration import calibration_table
 from quality_inputs import validate_model_inputs
 from quality_metrics import compare_probabilities, score_holdout
 from quality_uncertainty import brier_gain_interval
-from repository_diagnostics import repository_summary
+from repository_diagnostics import repository_summary, within_repository_auc
 
 
 def holdout_diagnostics(scored: pd.DataFrame, *, bins=10, draws=2000, seed=42):
@@ -29,6 +29,7 @@ def holdout_diagnostics(scored: pd.DataFrame, *, bins=10, draws=2000, seed=42):
     return {
         "calibration": calibration_table(scored, bins=bins),
         "repository_coverage": repository_summary(scored),
+        "within_repository_auc": within_repository_auc(scored),
         "brier_gain_interval": interval,
     }
 
@@ -49,8 +50,9 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     holdout prediction. This column is required only on train.
 
     Return the fitted model, metrics and merge probabilities. Set
-    include_diagnostics=True to add calibration, repository coverage and
-    a paired Brier gain interval under metrics["diagnostics"].
+    include_diagnostics=True to add calibration, repository coverage,
+    within-repository ranking and a paired Brier gain interval under
+    metrics["diagnostics"].
     """
     validate_model_inputs(train, evaluation, features)
     if observation_key is not None:
