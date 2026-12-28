@@ -3,9 +3,9 @@
 Research is under review. Full code and data are proprietary.
 """
 import pandas as pd
-from pandas.api.types import is_complex_dtype, is_numeric_dtype
 
 from quality_baseline import validate_repository_ids
+from quality_metrics import validate_scored_forecasts
 
 
 def repository_summary(scored: pd.DataFrame) -> pd.DataFrame:
@@ -40,19 +40,11 @@ def within_repository_auc(scored: pd.DataFrame) -> dict:
     outcome class supplies no pairs. The repository base rate ties every
     pair within a project. Return aggregate diagnostics without identifiers.
     """
-    forecasts = ["model_probability", "baseline_probability"]
-    required = ["repository", "merged", *forecasts]
-    if not scored.columns.is_unique or not set(required).issubset(scored.columns):
-        raise ValueError("Expected unique columns with repository, outcome and both forecasts")
+    validate_scored_forecasts(scored)
+    if "repository" not in scored:
+        raise ValueError("Expected a repository identifier column")
     validate_repository_ids(scored["repository"])
-    if not scored["merged"].isin([0, 1]).all():
-        raise ValueError("Expected observed binary merge outcomes")
-    for name in forecasts:
-        values = scored[name]
-        if not is_numeric_dtype(values) or is_complex_dtype(values):
-            raise ValueError("Expected real numeric forecasts")
-        if values.isna().any() or not values.between(0, 1).all():
-            raise ValueError("Expected observed probabilities in [0, 1]")
+    forecasts = ["model_probability", "baseline_probability"]
 
     # Rank once per repository. Subtracting the minimum possible rank sum
     # counts wins and half-ties without materializing all pairs.

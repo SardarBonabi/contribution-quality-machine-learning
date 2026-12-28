@@ -7,6 +7,8 @@ from numbers import Integral
 import numpy as np
 import pandas as pd
 
+from quality_metrics import validate_scored_forecasts
+
 
 def calibration_table(
     scored: pd.DataFrame, *, bins: int = 10, by_coverage: bool = False
@@ -22,6 +24,7 @@ def calibration_table(
     if isinstance(bins, bool) or not isinstance(bins, Integral) or bins < 1:
         raise ValueError("bins must be a positive integer")
 
+    validate_scored_forecasts(scored)
     if not isinstance(by_coverage, bool):
         raise ValueError("by_coverage must be Boolean")
     if by_coverage:
@@ -59,3 +62,29 @@ def _calibration_bins(scored: pd.DataFrame, bins: int) -> pd.DataFrame:
         table.insert(0, "forecast", forecast)
         tables.append(table)
     return pd.concat(tables, ignore_index=True)
+
+
+def calibration_summary(
+    scored: pd.DataFrame, *, bins: int = 10, by_coverage: bool = False
+) -> pd.DataFrame:
+    """Compare expected calibration error and signed bias on a common grid.
+
+    Weight each occupied bin by its contribution count. Opposing errors
+    cancel in the signed gap but not in expected calibration error. Positive
+    signed gaps indicate underprediction. Compare like-for-like bin counts
+    and inspect calibration_table for sparse bins before interpreting gaps.
+    """
+    table = calibration_table(scored, bins=bins, by_coverage=by_coverage)
+    keys = ["coverage", "forecast"] if by_coverage else ["forecast"]
+    weighted = table["gap"] * table["contributions"]
+    summary = table.assign(signed=weighted, absolute=weighted.abs()).groupby(
+        keys, observed=True, sort=False
+    ).agg(
+        contributions=("contributions", "sum"),
+        occupied_bins=("gap", "size"),
+        signed_gap=("signed", "sum"),
+        expected_calibration_error=("absolute", "sum"),
+    )
+    for column in ("signed_gap", "expected_calibration_error"):
+        summary[column] = summary[column].div(summary["contributions"])
+    return summary.reset_index()

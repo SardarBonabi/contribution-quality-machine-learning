@@ -82,3 +82,21 @@ def score_holdout(evaluation: pd.DataFrame, model_probability, baseline: Reposit
         "baseline_brier": baseline_error,
         "brier_gain": baseline_error - model_error,
     }, index=evaluation.index)
+
+
+def validate_scored_forecasts(scored: pd.DataFrame) -> None:
+    """Keep ranking and calibration on the same complete outcome pairs."""
+    forecasts = ["model_probability", "baseline_probability"]
+    if not scored.columns.is_unique or not {"merged", *forecasts}.issubset(scored):
+        raise ValueError("Expected unique columns with outcome and both forecasts")
+    if scored.empty:
+        return
+    outcomes = scored["merged"]
+    if not is_numeric_dtype(outcomes) or is_complex_dtype(outcomes) or not outcomes.isin([0, 1]).all():
+        raise ValueError("Expected observed binary merge outcomes")
+    for name in forecasts:
+        values = scored[name]
+        if not is_numeric_dtype(values) or is_complex_dtype(values):
+            raise ValueError("Expected real numeric forecasts")
+        if values.isna().any() or not values.between(0, 1).all():
+            raise ValueError("Expected observed probabilities in [0, 1]")
