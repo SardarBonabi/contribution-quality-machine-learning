@@ -60,3 +60,20 @@ def validate_temporal_split(train, evaluation, time_key, *, label_time_key=None)
         raise ValueError("A training outcome cannot precede its observation")
     if known.max() >= cutoff:
         raise ValueError("Every training outcome must be known before the holdout starts")
+
+
+def validate_repository_split(train, evaluation):
+    """Require an entirely unseen set of repositories at evaluation time.
+
+    Multiple contributions per repository are expected within either split.
+    Use the same stable identifiers on both sides. This check can accompany
+    a temporal cutoff when evaluating future activity in new repositories.
+    """
+    from quality_baseline import validate_repository_ids
+
+    for frame in (train, evaluation):
+        if frame.empty or not frame.columns.is_unique or "repository" not in frame:
+            raise ValueError("Expected nonempty samples with a repository column")
+        validate_repository_ids(frame["repository"])
+    if evaluation["repository"].isin(train["repository"].unique()).any():
+        raise ValueError("Repository holdout overlaps training repositories")

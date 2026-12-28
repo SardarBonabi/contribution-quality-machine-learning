@@ -7,7 +7,11 @@ Research is under review. Full code and data are proprietary.
 """
 import pandas as pd
 
-from holdout_checks import validate_observation_split, validate_temporal_split
+from holdout_checks import (
+    validate_observation_split,
+    validate_repository_split,
+    validate_temporal_split,
+)
 from quality_adjustment import illustrative_acceptance_residual
 from quality_baseline import fit_repository_baseline
 from quality_calibration import calibration_table
@@ -38,6 +42,7 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
                          *, observation_key: str | None = None,
                          time_key: str | None = None,
                          label_time_key: str | None = None,
+                         require_unseen_repositories: bool = False,
                          include_diagnostics: bool = False):
     """Compare XGBoost with a repository base rate learned only on train.
 
@@ -45,6 +50,8 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     post-decision fields and target-derived leakage. Split by time or repository
     to match the intended generalization question, and tune without this holdout.
     Supply observation_key to check record-level uniqueness and split disjointness.
+    Set require_unseen_repositories=True for a cold-start evaluation. By
+    default, a temporal holdout may include familiar repositories.
     Supply time_key to enforce a strictly later temporal holdout. Pair it with
     label_time_key to reject training outcomes still unknown at the first
     holdout prediction. This column is required only on train.
@@ -55,6 +62,10 @@ def evaluate_merge_model(train: pd.DataFrame, evaluation: pd.DataFrame, features
     metrics["diagnostics"].
     """
     validate_model_inputs(train, evaluation, features)
+    if not isinstance(require_unseen_repositories, bool):
+        raise ValueError("require_unseen_repositories must be Boolean")
+    if require_unseen_repositories:
+        validate_repository_split(train, evaluation)
     if observation_key is not None:
         if observation_key in features:
             raise ValueError("Exclude the observation identifier from model features")
